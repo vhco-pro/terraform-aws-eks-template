@@ -105,6 +105,7 @@ variable "node_groups" {
       kms_key_arn      = optional(string)
     }))
     max_unavailable = optional(number)
+    create_timeout  = optional(string)
   }))
   default = {}
 
@@ -130,6 +131,13 @@ variable "node_groups" {
       ))
     ])
     error_message = "Choose either an existing launch template with a positive integer version or a module-managed template. Set max_unavailable to an integer from 1 to 100."
+  }
+
+  validation {
+    condition = alltrue([
+      for group in values(var.node_groups) : group.create_timeout == null || can(regex("^[1-9][0-9]*(h([0-9]+m)?|m|s)$", group.create_timeout))
+    ])
+    error_message = "Set create_timeout to a positive duration such as 90m, 2h or 1h30m."
   }
 
   validation {

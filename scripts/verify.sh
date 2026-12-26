@@ -26,6 +26,8 @@ check_version tflint "$(tflint --version | awk 'NR == 1 {print $3}')"
 check_version trivy "$(trivy --config /dev/null --version | awk 'NR == 1 {print $2}')"
 check_version gitleaks "$(gitleaks version)"
 check_version actionlint "$(actionlint -version | awk 'NR == 1 {sub(/^v/, ""); print}')"
+check_version helm "$(helm version --template '{{ .Version }}' | sed 's/^v//')"
+check_version yq "$(yq --version | awk '{sub(/^v/, "", $NF); print $NF}')"
 
 actionlint
 
@@ -34,6 +36,7 @@ mkdir "$scratch/tree"
 tar -xf "$scratch/source.tar" -C "$scratch/tree"
 cd -- "$scratch/tree"
 gitleaks dir --no-banner --redact=100 .
+scripts/verify-gitops.sh
 
 export TF_IN_AUTOMATION=1
 export TF_PLUGIN_CACHE_DIR="$scratch/providers"

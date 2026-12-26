@@ -49,19 +49,6 @@ resource "aws_subnet" "fixture" {
   availability_zone = "us-east-1${each.key}"
 }
 
-resource "aws_iam_role" "fixture" {
-  for_each = { cluster = "eks.amazonaws.com", nodes = "ec2.amazonaws.com" }
-  name     = "catalog-${each.key}"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Action    = "sts:AssumeRole"
-      Principal = { Service = each.value }
-    }]
-  })
-}
-
 data "aws_eks_addon_version" "coredns" {
   addon_name         = "coredns"
   kubernetes_version = "1.34"
@@ -71,19 +58,19 @@ module "cluster" {
   source             = "../.."
   name               = "catalog-eks"
   kubernetes_version = "1.34"
-  cluster_role_arn   = aws_iam_role.fixture["cluster"].arn
+  create_iam_roles   = true
   subnet_ids         = [for subnet in aws_subnet.fixture : subnet.id]
   platform_addons = {
     coredns = { version = data.aws_eks_addon_version.coredns.version, adopt_existing = true }
   }
   node_groups = {
     general = {
-      node_role_arn  = aws_iam_role.fixture["nodes"].arn
-      subnet_ids     = [for subnet in aws_subnet.fixture : subnet.id]
-      instance_types = ["m7i.large"]
-      min_size       = 1
-      desired_size   = 1
-      max_size       = 3
+      managed_launch_template = {}
+      subnet_ids              = [for subnet in aws_subnet.fixture : subnet.id]
+      instance_types          = ["m7i.large"]
+      min_size                = 1
+      desired_size            = 1
+      max_size                = 3
     }
   }
   tags = { owner = var.owner }

@@ -20,6 +20,7 @@ module "eks" {
   enabled_cluster_log_types = var.enabled_cluster_log_types
   kms_key_arn               = var.kms_key_arn
   subnet_ids                = var.subnet_ids
+  create_iam_roles          = var.create_iam_roles
   cluster_role_arn          = var.cluster_role_arn
   auto_mode                 = var.auto_mode
   node_groups               = var.node_groups

@@ -7,6 +7,15 @@ output "cluster" {
   }
 }
 
+output "role_arns" {
+  description = "Effective roles for the cluster, Auto Mode and managed node groups."
+  value = {
+    cluster = local.cluster_role_arn
+    auto    = local.auto_role_arn
+    managed = local.managed_role_arns
+  }
+}
+
 output "private_dns" {
   description = "Resolver endpoint and addresses for the other VPC. Null when private DNS forwarding is disabled."
   value = var.private_dns == null ? null : {

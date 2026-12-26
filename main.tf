@@ -8,7 +8,7 @@ locals {
 resource "aws_eks_cluster" "this" {
   name                          = var.name
   version                       = var.kubernetes_version
-  role_arn                      = var.cluster_role_arn
+  role_arn                      = local.cluster_role_arn
   bootstrap_self_managed_addons = !local.auto_enabled
   enabled_cluster_log_types = coalesce(
     var.enabled_cluster_log_types,
@@ -42,7 +42,7 @@ resource "aws_eks_cluster" "this" {
 
   compute_config {
     enabled       = local.auto_enabled
-    node_role_arn = try(var.auto_mode.node_role_arn, null)
+    node_role_arn = local.auto_role_arn
     node_pools    = try(var.auto_mode.node_pools, null)
   }
 
@@ -58,7 +58,13 @@ resource "aws_eks_cluster" "this" {
     }
   }
 
+  depends_on = [aws_iam_role_policy_attachment.compute]
+
   lifecycle {
+    precondition {
+      condition     = var.create_iam_roles || !anytrue(values(local.create_roles))
+      error_message = "Supply the cluster and node role ARNs or enable create_iam_roles."
+    }
     precondition {
       condition     = local.auto_enabled || length(var.node_groups) > 0
       error_message = "Configure Auto Mode, at least one managed node group, or both."
@@ -71,17 +77,17 @@ resource "aws_eks_node_group" "this" {
 
   cluster_name    = aws_eks_cluster.this.name
   node_group_name = each.key
-  node_role_arn   = each.value.node_role_arn
+  node_role_arn   = local.managed_role_arns[each.key]
   subnet_ids      = each.value.subnet_ids
   instance_types  = each.value.instance_types
   capacity_type   = each.value.capacity_type
   tags            = var.tags
 
   dynamic "launch_template" {
-    for_each = each.value.launch_template[*]
+    for_each = each.value.launch_template != null || each.value.managed_launch_template != null ? [1] : []
     content {
-      id      = launch_template.value.id
-      version = tostring(launch_template.value.version)
+      id      = each.value.launch_template != null ? each.value.launch_template.id : aws_launch_template.node[each.key].id
+      version = each.value.launch_template != null ? tostring(each.value.launch_template.version) : tostring(aws_launch_template.node[each.key].latest_version)
     }
   }
 

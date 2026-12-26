@@ -62,15 +62,22 @@ variable "public_endpoint_cidrs" {
   default     = []
 }
 
+variable "create_iam_roles" {
+  description = "Create missing cluster and node roles. Existing role ARNs take precedence."
+  type        = bool
+  default     = false
+}
+
 variable "cluster_role_arn" {
-  description = "Caller-managed EKS service role with the policies required for the selected compute mode."
+  description = "Existing EKS service role. Omit only when create_iam_roles is enabled."
   type        = string
+  default     = null
 }
 
 variable "auto_mode" {
   description = "Optional EKS Auto Mode settings. Leave null for conventional EKS."
   type = object({
-    node_role_arn = string
+    node_role_arn = optional(string)
     node_pools    = optional(set(string), ["general-purpose", "system"])
   })
   default = null
@@ -79,7 +86,7 @@ variable "auto_mode" {
 variable "node_groups" {
   description = "Managed node groups keyed by stable name. They may also be used alongside Auto Mode."
   type = map(object({
-    node_role_arn  = string
+    node_role_arn  = optional(string)
     subnet_ids     = set(string)
     instance_types = set(string)
     min_size       = number
@@ -89,6 +96,13 @@ variable "node_groups" {
     launch_template = optional(object({
       id      = string
       version = number
+    }))
+    managed_launch_template = optional(object({
+      ami_id           = optional(string)
+      bootstrap_script = optional(string)
+      volume_size_gib  = optional(number, 40)
+      root_device_name = optional(string, "/dev/xvda")
+      kms_key_arn      = optional(string)
     }))
     max_unavailable = optional(number)
   }))
@@ -106,6 +120,7 @@ variable "node_groups" {
   validation {
     condition = alltrue([
       for group in values(var.node_groups) :
+      (group.launch_template == null || group.managed_launch_template == null) &&
       (group.launch_template == null ? true : (
         can(regex("^lt-[0-9a-f]+$", group.launch_template.id)) &&
         group.launch_template.version >= 1 && floor(group.launch_template.version) == group.launch_template.version
@@ -114,7 +129,22 @@ variable "node_groups" {
         group.max_unavailable >= 1 && group.max_unavailable <= 100 && floor(group.max_unavailable) == group.max_unavailable
       ))
     ])
-    error_message = "Use a launch template ID and a positive integer version. Set max_unavailable to an integer from 1 to 100."
+    error_message = "Choose either an existing launch template with a positive integer version or a module-managed template. Set max_unavailable to an integer from 1 to 100."
+  }
+
+  validation {
+    condition = alltrue([
+      for group in values(var.node_groups) : group.managed_launch_template == null ? true : (
+        (group.managed_launch_template.ami_id == null || can(regex("^ami-[0-9a-f]{8}([0-9a-f]{9})?$", group.managed_launch_template.ami_id))) &&
+        group.managed_launch_template.volume_size_gib >= 1 && floor(group.managed_launch_template.volume_size_gib) == group.managed_launch_template.volume_size_gib &&
+        startswith(group.managed_launch_template.root_device_name, "/dev/") &&
+        (group.managed_launch_template.bootstrap_script == null ? true : (
+          startswith(group.managed_launch_template.bootstrap_script, "#!") &&
+          !strcontains(group.managed_launch_template.bootstrap_script, "--eks-node-bootstrap")
+        ))
+      )
+    ])
+    error_message = "Use an EC2 AMI ID, a positive integer volume size, a /dev/ root device and a script with a shebang."
   }
 }
 
@@ -125,7 +155,7 @@ variable "manage_pod_identity_agent" {
 }
 
 variable "platform_addons" {
-  description = "Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for ExternalDNS and storage drivers. Set adopt_existing only when replacing a self-managed installation."
+  description = "Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for storage drivers. Set adopt_existing only when replacing a self-managed installation."
   type = map(object({
     version            = string
     configuration_json = optional(string)
@@ -137,21 +167,22 @@ variable "platform_addons" {
   validation {
     condition = alltrue([
       for name, addon in var.platform_addons :
-      contains(["vpc-cni", "kube-proxy", "coredns", "aws-ebs-csi-driver", "aws-efs-csi-driver", "aws-mountpoint-s3-csi-driver", "external-dns", "metrics-server", "cert-manager"], name) &&
+      contains(["vpc-cni", "kube-proxy", "coredns", "aws-ebs-csi-driver", "aws-efs-csi-driver", "aws-mountpoint-s3-csi-driver"], name) &&
       length(trimspace(addon.version)) > 0 &&
       (addon.configuration_json == null || can(keys(jsondecode(addon.configuration_json)))) &&
       (addon.role_arn == null || can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", addon.role_arn)))
     ])
-    error_message = "Use supported add-on names, a version, an optional JSON object and an exact role ARN."
+    error_message = "Use EKS networking or storage add-ons only. Deploy software through Argo CD. Provide a pinned version, optional JSON object and exact role ARN where required."
   }
 }
 
 variable "controller_identities" {
-  description = "Optional Pod Identity associations for separately installed controllers, keyed by stable name. Supply existing scoped roles and service accounts."
+  description = "Optional Pod Identity associations for separately installed controllers, keyed by stable name. Supply an existing scoped role or an existing policy for a new role."
   type = map(object({
     namespace       = string
     service_account = string
-    role_arn        = string
+    role_arn        = optional(string)
+    policy_arn      = optional(string)
   }))
   default = {}
 
@@ -159,11 +190,13 @@ variable "controller_identities" {
     condition = alltrue([
       for identity in values(var.controller_identities) :
       length(trimspace(identity.namespace)) > 0 && length(trimspace(identity.service_account)) > 0 &&
-      can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", identity.role_arn))
+      (identity.role_arn == null ? can(regex("^arn:aws(-[a-z0-9-]+)?:iam::([0-9]{12}|aws):policy/[^*?]+$", identity.policy_arn)) : (
+        identity.policy_arn == null && can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", identity.role_arn))
+      ))
       ]) && length(distinct([
         for identity in values(var.controller_identities) : "${identity.namespace}/${identity.service_account}"
     ])) == length(var.controller_identities)
-    error_message = "Each controller needs a unique namespace and service account pair and an exact IAM role ARN."
+    error_message = "Use a unique namespace and service account pair with either an existing role ARN or one policy ARN for a new role."
   }
 }
 

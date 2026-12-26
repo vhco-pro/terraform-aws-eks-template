@@ -40,6 +40,11 @@ variable "node_groups" {
     desired_size   = number
     max_size       = number
     capacity_type  = optional(string, "ON_DEMAND")
+    launch_template = optional(object({
+      id      = string
+      version = number
+    }))
+    max_unavailable = optional(number)
   }))
   default = {}
 }
@@ -47,4 +52,47 @@ variable "node_groups" {
 variable "manage_pod_identity_agent" {
   type    = bool
   default = false
+}
+
+variable "platform_addons" {
+  description = "Optional EKS add-ons by name. See the root module for configuration and role requirements."
+  type = map(object({
+    version            = string
+    configuration_json = optional(string)
+    role_arn           = optional(string)
+    adopt_existing     = optional(bool, false)
+  }))
+  default = {}
+}
+
+variable "controller_identities" {
+  description = "Pod Identity bindings for independently deployed controllers."
+  type = map(object({
+    namespace       = string
+    service_account = string
+    role_arn        = string
+  }))
+  default = {}
+}
+
+variable "access_entries" {
+  description = "Optional additional cluster or namespace access grants."
+  type = map(object({
+    principal_arn = string
+    policy_arn    = string
+    namespaces    = optional(set(string), [])
+  }))
+  default = {}
+}
+
+variable "private_dns" {
+  description = "Optional Route 53 Resolver endpoint for private API resolution."
+  type = object({
+    direction          = string
+    vpc_id             = string
+    subnet_ids         = set(string)
+    security_group_ids = set(string)
+    forwarding_rules   = optional(map(set(string)), {})
+  })
+  default = null
 }

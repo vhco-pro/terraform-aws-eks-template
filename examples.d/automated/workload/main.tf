@@ -24,6 +24,10 @@ module "eks" {
   auto_mode                 = var.auto_mode
   node_groups               = var.node_groups
   manage_pod_identity_agent = var.manage_pod_identity_agent
+  platform_addons           = var.platform_addons
+  controller_identities     = var.controller_identities
+  access_entries            = var.access_entries
+  private_dns               = var.private_dns
 }
 
 # #region onboarding
@@ -39,4 +43,8 @@ module "argocd_target" {
 
 output "registration" {
   value = module.argocd_target.registration
+}
+
+output "private_dns" {
+  value = module.eks.private_dns
 }

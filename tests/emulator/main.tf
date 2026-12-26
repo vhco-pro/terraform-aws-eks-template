@@ -62,12 +62,20 @@ resource "aws_iam_role" "fixture" {
   })
 }
 
+data "aws_eks_addon_version" "coredns" {
+  addon_name         = "coredns"
+  kubernetes_version = "1.34"
+}
+
 module "cluster" {
   source             = "../.."
   name               = "catalog-eks"
   kubernetes_version = "1.34"
   cluster_role_arn   = aws_iam_role.fixture["cluster"].arn
   subnet_ids         = [for subnet in aws_subnet.fixture : subnet.id]
+  platform_addons = {
+    coredns = { version = data.aws_eks_addon_version.coredns.version, adopt_existing = true }
+  }
   node_groups = {
     general = {
       node_role_arn  = aws_iam_role.fixture["nodes"].arn

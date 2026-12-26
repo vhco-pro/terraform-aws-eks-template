@@ -6,3 +6,12 @@ output "cluster" {
     certificate_authority = aws_eks_cluster.this.certificate_authority[0].data
   }
 }
+
+output "private_dns" {
+  description = "Resolver endpoint and addresses for the other VPC. Null when private DNS forwarding is disabled."
+  value = var.private_dns == null ? null : {
+    endpoint_id = aws_route53_resolver_endpoint.private_api[var.private_dns.direction].id
+    addresses   = sort([for address in aws_route53_resolver_endpoint.private_api[var.private_dns.direction].ip_address : address.ip])
+    rules       = { for hostname, rule in aws_route53_resolver_rule.private_api : hostname => rule.id }
+  }
+}

@@ -26,6 +26,10 @@ Install ESO and its CRDs, then set the region and example cluster name in the [G
 The ESO pod uses its own AWS credentials from Pod Identity.
 Use one writer for a cluster Secret and scope the target access policy to what Argo CD manages.
 
+## Platform services
+
+Both workload examples accept optional EKS add-ons, controller identities, access entries and private DNS settings. See [platform services](docs/platform-services.md) for the compute modes, version selection and controller installation steps.
+
 ## Control-plane logging and encryption
 
 Both workload examples enable all five EKS control-plane log types by default.
@@ -77,22 +81,33 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
+| [aws_eks_access_entry.principal](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_access_entry) | resource |
+| [aws_eks_access_policy_association.principal](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_access_policy_association) | resource |
+| [aws_eks_addon.platform](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_addon.pod_identity](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_cluster.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_cluster) | resource |
 | [aws_eks_node_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_node_group) | resource |
+| [aws_eks_pod_identity_association.controller](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_pod_identity_association) | resource |
+| [aws_route53_resolver_endpoint.private_api](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_resolver_endpoint) | resource |
+| [aws_route53_resolver_rule.private_api](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_resolver_rule) | resource |
+| [aws_route53_resolver_rule_association.private_api](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_resolver_rule_association) | resource |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_access_entries"></a> [access\_entries](#input\_access\_entries) | Optional EKS access entries keyed by stable name. Supply a principal and an EKS access policy. Empty namespaces grant cluster-wide access. | <pre>map(object({<br/>    principal_arn = string<br/>    policy_arn    = string<br/>    namespaces    = optional(set(string), [])<br/>  }))</pre> | `{}` | no |
 | <a name="input_auto_mode"></a> [auto\_mode](#input\_auto\_mode) | Optional EKS Auto Mode settings. Leave null for conventional EKS. | <pre>object({<br/>    node_role_arn = string<br/>    node_pools    = optional(set(string), ["general-purpose", "system"])<br/>  })</pre> | `null` | no |
 | <a name="input_cluster_role_arn"></a> [cluster\_role\_arn](#input\_cluster\_role\_arn) | Caller-managed EKS service role with the policies required for the selected compute mode. | `string` | n/a | yes |
+| <a name="input_controller_identities"></a> [controller\_identities](#input\_controller\_identities) | Optional Pod Identity associations for separately installed controllers, keyed by stable name. Supply existing scoped roles and service accounts. | <pre>map(object({<br/>    namespace       = string<br/>    service_account = string<br/>    role_arn        = string<br/>  }))</pre> | `{}` | no |
 | <a name="input_enabled_cluster_log_types"></a> [enabled\_cluster\_log\_types](#input\_enabled\_cluster\_log\_types) | Control-plane log types to send to CloudWatch Logs. Null enables all five types. | `set(string)` | `null` | no |
 | <a name="input_kms_key_arn"></a> [kms\_key\_arn](#input\_kms\_key\_arn) | ARN of an existing customer-managed KMS key for EKS envelope encryption. Null uses the AWS-owned key. | `string` | `null` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | EKS Kubernetes minor version available in the target region. Requires 1.28 or later for AWS-owned envelope encryption. | `string` | n/a | yes |
 | <a name="input_manage_pod_identity_agent"></a> [manage\_pod\_identity\_agent](#input\_manage\_pod\_identity\_agent) | Install the agent as an EKS add-on for conventional EKS. Enable this for managed nodes in mixed clusters if the agent is not already managed by the caller. | `bool` | `false` | no |
 | <a name="input_name"></a> [name](#input\_name) | EKS cluster name. | `string` | n/a | yes |
-| <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Managed node groups keyed by stable name. They may also be used alongside Auto Mode. | <pre>map(object({<br/>    node_role_arn  = string<br/>    subnet_ids     = set(string)<br/>    instance_types = set(string)<br/>    min_size       = number<br/>    desired_size   = number<br/>    max_size       = number<br/>    capacity_type  = optional(string, "ON_DEMAND")<br/>  }))</pre> | `{}` | no |
+| <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Managed node groups keyed by stable name. They may also be used alongside Auto Mode. | <pre>map(object({<br/>    node_role_arn  = string<br/>    subnet_ids     = set(string)<br/>    instance_types = set(string)<br/>    min_size       = number<br/>    desired_size   = number<br/>    max_size       = number<br/>    capacity_type  = optional(string, "ON_DEMAND")<br/>    launch_template = optional(object({<br/>      id      = string<br/>      version = number<br/>    }))<br/>    max_unavailable = optional(number)<br/>  }))</pre> | `{}` | no |
+| <a name="input_platform_addons"></a> [platform\_addons](#input\_platform\_addons) | Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for ExternalDNS and storage drivers. Set adopt\_existing only when replacing a self-managed installation. | <pre>map(object({<br/>    version            = string<br/>    configuration_json = optional(string)<br/>    role_arn           = optional(string)<br/>    adopt_existing     = optional(bool, false)<br/>  }))</pre> | `{}` | no |
+| <a name="input_private_dns"></a> [private\_dns](#input\_private\_dns) | Optional Route 53 Resolver endpoint for private API resolution. Provide subnets in distinct AZs and scoped DNS security groups. Outbound rules map exact workload API hostnames to inbound resolver addresses. | <pre>object({<br/>    direction          = string<br/>    vpc_id             = string<br/>    subnet_ids         = set(string)<br/>    security_group_ids = set(string)<br/>    forwarding_rules   = optional(map(set(string)), {})<br/>  })</pre> | `null` | no |
 | <a name="input_public_endpoint_cidrs"></a> [public\_endpoint\_cidrs](#input\_public\_endpoint\_cidrs) | Allowed CIDRs for the public API endpoint. An empty set leaves it private. | `set(string)` | `[]` | no |
 | <a name="input_security_group_ids"></a> [security\_group\_ids](#input\_security\_group\_ids) | Extra security groups for the cluster's network interfaces. | `set(string)` | `[]` | no |
 | <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Cluster subnets. Supply subnets in at least two Availability Zones. | `set(string)` | n/a | yes |
@@ -103,4 +118,5 @@ No modules.
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_cluster"></a> [cluster](#output\_cluster) | Connection metadata to pass into a separate registration stack. |
+| <a name="output_private_dns"></a> [private\_dns](#output\_private\_dns) | Resolver endpoint and addresses for the other VPC. Null when private DNS forwarding is disabled. |
 <!-- END_TF_DOCS -->

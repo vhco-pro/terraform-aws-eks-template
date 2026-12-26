@@ -86,6 +86,11 @@ variable "node_groups" {
     desired_size   = number
     max_size       = number
     capacity_type  = optional(string, "ON_DEMAND")
+    launch_template = optional(object({
+      id      = string
+      version = number
+    }))
+    max_unavailable = optional(number)
   }))
   default = {}
 
@@ -97,12 +102,114 @@ variable "node_groups" {
     ])
     error_message = "Use ON_DEMAND or SPOT and set 0 <= min_size <= desired_size <= max_size."
   }
+
+  validation {
+    condition = alltrue([
+      for group in values(var.node_groups) :
+      (group.launch_template == null ? true : (
+        can(regex("^lt-[0-9a-f]+$", group.launch_template.id)) &&
+        group.launch_template.version >= 1 && floor(group.launch_template.version) == group.launch_template.version
+      )) &&
+      (group.max_unavailable == null ? true : (
+        group.max_unavailable >= 1 && group.max_unavailable <= 100 && floor(group.max_unavailable) == group.max_unavailable
+      ))
+    ])
+    error_message = "Use a launch template ID and a positive integer version. Set max_unavailable to an integer from 1 to 100."
+  }
 }
 
 variable "manage_pod_identity_agent" {
   description = "Install the agent as an EKS add-on for conventional EKS. Enable this for managed nodes in mixed clusters if the agent is not already managed by the caller."
   type        = bool
   default     = false
+}
+
+variable "platform_addons" {
+  description = "Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for ExternalDNS and storage drivers. Set adopt_existing only when replacing a self-managed installation."
+  type = map(object({
+    version            = string
+    configuration_json = optional(string)
+    role_arn           = optional(string)
+    adopt_existing     = optional(bool, false)
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for name, addon in var.platform_addons :
+      contains(["vpc-cni", "kube-proxy", "coredns", "aws-ebs-csi-driver", "aws-efs-csi-driver", "aws-mountpoint-s3-csi-driver", "external-dns", "metrics-server", "cert-manager"], name) &&
+      length(trimspace(addon.version)) > 0 &&
+      (addon.configuration_json == null || can(keys(jsondecode(addon.configuration_json)))) &&
+      (addon.role_arn == null || can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", addon.role_arn)))
+    ])
+    error_message = "Use supported add-on names, a version, an optional JSON object and an exact role ARN."
+  }
+}
+
+variable "controller_identities" {
+  description = "Optional Pod Identity associations for separately installed controllers, keyed by stable name. Supply existing scoped roles and service accounts."
+  type = map(object({
+    namespace       = string
+    service_account = string
+    role_arn        = string
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for identity in values(var.controller_identities) :
+      length(trimspace(identity.namespace)) > 0 && length(trimspace(identity.service_account)) > 0 &&
+      can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", identity.role_arn))
+      ]) && length(distinct([
+        for identity in values(var.controller_identities) : "${identity.namespace}/${identity.service_account}"
+    ])) == length(var.controller_identities)
+    error_message = "Each controller needs a unique namespace and service account pair and an exact IAM role ARN."
+  }
+}
+
+variable "access_entries" {
+  description = "Optional EKS access entries keyed by stable name. Supply a principal and an EKS access policy. Empty namespaces grant cluster-wide access."
+  type = map(object({
+    principal_arn = string
+    policy_arn    = string
+    namespaces    = optional(set(string), [])
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for entry in values(var.access_entries) :
+      can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:(role|user)/[^*?]+$", entry.principal_arn)) &&
+      can(regex("^arn:aws(-[a-z0-9-]+)?:eks::aws:cluster-access-policy/[a-zA-Z0-9-]+$", entry.policy_arn))
+    ]) && length(distinct([for entry in values(var.access_entries) : entry.principal_arn])) == length(var.access_entries)
+    error_message = "Use one entry per IAM principal with an exact principal ARN and EKS access policy ARN."
+  }
+}
+
+variable "private_dns" {
+  description = "Optional Route 53 Resolver endpoint for private API resolution. Provide subnets in distinct AZs and scoped DNS security groups. Outbound rules map exact workload API hostnames to inbound resolver addresses."
+  type = object({
+    direction          = string
+    vpc_id             = string
+    subnet_ids         = set(string)
+    security_group_ids = set(string)
+    forwarding_rules   = optional(map(set(string)), {})
+  })
+  default = null
+
+  validation {
+    condition = var.private_dns == null ? true : (
+      contains(["INBOUND", "OUTBOUND"], var.private_dns.direction) &&
+      length(var.private_dns.subnet_ids) >= 2 && length(var.private_dns.security_group_ids) > 0 &&
+      (var.private_dns.direction == "OUTBOUND" || length(var.private_dns.forwarding_rules) == 0) &&
+      alltrue([
+        for hostname, ips in var.private_dns.forwarding_rules :
+        can(regex("^[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+$", hostname)) &&
+        length(ips) >= 2 && alltrue([for ip in ips : can(cidrnetmask("${ip}/32"))])
+      ])
+    )
+    error_message = "Use an inbound or outbound endpoint in at least two subnets. Only outbound endpoints accept hostname rules with two or more IPv4 targets."
+  }
 }
 
 variable "tags" {

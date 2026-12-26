@@ -77,6 +77,21 @@ resource "aws_eks_node_group" "this" {
   capacity_type   = each.value.capacity_type
   tags            = var.tags
 
+  dynamic "launch_template" {
+    for_each = each.value.launch_template[*]
+    content {
+      id      = launch_template.value.id
+      version = tostring(launch_template.value.version)
+    }
+  }
+
+  dynamic "update_config" {
+    for_each = each.value.max_unavailable[*]
+    content {
+      max_unavailable = update_config.value
+    }
+  }
+
   scaling_config {
     min_size     = each.value.min_size
     desired_size = each.value.desired_size
@@ -85,7 +100,7 @@ resource "aws_eks_node_group" "this" {
 }
 
 resource "aws_eks_addon" "pod_identity" {
-  count = var.manage_pod_identity_agent ? 1 : 0
+  count = var.manage_pod_identity_agent && length(var.node_groups) > 0 ? 1 : 0
 
   cluster_name = aws_eks_cluster.this.name
   addon_name   = "eks-pod-identity-agent"

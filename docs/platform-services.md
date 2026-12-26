@@ -14,6 +14,8 @@ Start with the [automated](../examples.d/automated/workload/) or [declarative](.
 
 Managed groups can reference an existing `launch_template = { id = "lt-0123456789abcdef0", version = 4 }` and set `max_unavailable = 1` for rolling updates. Put custom AMIs, bootstrap scripts, encrypted disks and instance metadata settings in the launch template. Leave instance type selection to the node group. Review replacement before adding a launch template to an existing group.
 
+Set `create_timeout = "90m"` inside a managed node group when provisioning takes longer. Leave it unset to use the provider's 60-minute default. This changes only the wait for node group creation. [AWS provider timeouts](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/website/docs/r/eks_node_group.html.markdown#timeouts)
+
 ## IAM and node bootstrap
 
 Set `create_iam_roles = true` to create only the missing roles. The module uses one cluster role, one Auto Mode node role and one shared managed node role as needed. A supplied ARN takes precedence. The `role_arns` output identifies the effective roles. The runner needs permission to create roles, attach the policies and pass the roles to EKS.
@@ -31,6 +33,7 @@ node_groups = {
     min_size       = 1
     desired_size   = 2
     max_size       = 4
+    create_timeout = "90m"
     managed_launch_template = {
       volume_size_gib  = 64
       bootstrap_script = <<-SCRIPT

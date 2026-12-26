@@ -62,6 +62,7 @@ variable "node_groups" {
       kms_key_arn      = optional(string)
     }))
     max_unavailable = optional(number)
+    create_timeout  = optional(string)
   }))
   default = {}
 }

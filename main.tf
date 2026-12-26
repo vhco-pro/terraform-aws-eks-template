@@ -98,6 +98,13 @@ resource "aws_eks_node_group" "this" {
     }
   }
 
+  dynamic "timeouts" {
+    for_each = each.value.create_timeout[*]
+    content {
+      create = timeouts.value
+    }
+  }
+
   scaling_config {
     min_size     = each.value.min_size
     desired_size = each.value.desired_size

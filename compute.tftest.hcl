@@ -26,6 +26,7 @@ run "managed_node_groups" {
         min_size       = 1
         desired_size   = 1
         max_size       = 3
+        create_timeout = "90m"
       }
     }
   }
@@ -36,6 +37,7 @@ run "managed_node_groups" {
       !aws_eks_cluster.this.storage_config[0].block_storage[0].enabled &&
       !aws_eks_cluster.this.kubernetes_network_config[0].elastic_load_balancing[0].enabled &&
       length(aws_eks_node_group.this) == 1 &&
+      aws_eks_node_group.this["general"].timeouts.create == "90m" &&
       length(aws_eks_addon.pod_identity) == 1
     )
     error_message = "Conventional EKS must leave Auto Mode disabled and configure the requested group and agent."
@@ -48,6 +50,24 @@ run "managed_node_groups" {
     )
     error_message = "EKS must enable all control-plane logs by default and use the AWS-owned encryption key when no customer key is supplied."
   }
+}
+
+run "reject_invalid_node_creation_timeout" {
+  command = plan
+  variables {
+    node_groups = {
+      general = {
+        node_role_arn  = "arn:aws:iam::111122223333:role/example-eks-managed"
+        subnet_ids     = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+        instance_types = ["m7i.large"]
+        min_size       = 1
+        desired_size   = 1
+        max_size       = 3
+        create_timeout = "0m"
+      }
+    }
+  }
+  expect_failures = [var.node_groups]
 }
 
 run "auto_mode" {

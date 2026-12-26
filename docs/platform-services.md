@@ -1,6 +1,6 @@
 # EKS platform services
 
-Start with the [automated](../examples.d/automated/workload/) or [declarative](../examples.d/declarative/workload/) workload. Add the inputs below to that root. Each service is opt-in. The cluster and node roles, controller roles, VPC and subnets come from the caller.
+Start with the [automated](../examples.d/automated/workload/) or [declarative](../examples.d/declarative/workload/) workload. Add the inputs below to that root. Each service is opt-in. Supply the VPC and subnets.
 
 ## Choose compute and add-ons
 
@@ -13,6 +13,37 @@ Start with the [automated](../examples.d/automated/workload/) or [declarative](.
 [EKS add-ons](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html) · [Auto Mode networking](https://docs.aws.amazon.com/eks/latest/userguide/auto-networking.html)
 
 Managed groups can reference an existing `launch_template = { id = "lt-0123456789abcdef0", version = 4 }` and set `max_unavailable = 1` for rolling updates. Put custom AMIs, bootstrap scripts, encrypted disks and instance metadata settings in the launch template. Leave instance type selection to the node group. Review replacement before adding a launch template to an existing group.
+
+## IAM and node bootstrap
+
+Set `create_iam_roles = true` to create only the missing roles. The module uses one cluster role, one Auto Mode node role and one shared managed node role as needed. A supplied ARN takes precedence. The `role_arns` output identifies the effective roles. The runner needs permission to create roles, attach the policies and pass the roles to EKS.
+
+The managed node role includes VPC CNI permissions for the default IPv4 setup. If you already give `aws-node` its own identity, pass a narrower existing node role. Auto Mode uses its own minimal node policy. [Managed node role](https://docs.aws.amazon.com/eks/latest/userguide/create-node-role.html) · [Auto Mode roles](https://docs.aws.amazon.com/eks/latest/userguide/auto-learn-iam.html)
+
+For managed nodes, set `managed_launch_template = {}` inside a node group to use the EKS-selected image, a 40 GiB encrypted gp3 root disk and IMDSv2. Leave both template inputs unset to use EKS defaults. To use your own template, set `launch_template` instead. A group can use only one of these paths.
+
+```hcl
+create_iam_roles = true
+node_groups = {
+  general = {
+    subnet_ids     = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    instance_types = ["m7i.large"]
+    min_size       = 1
+    desired_size   = 2
+    max_size       = 4
+    managed_launch_template = {
+      volume_size_gib  = 64
+      bootstrap_script = <<-SCRIPT
+        #!/bin/bash
+        set -eu
+        install -d -m 0755 /opt/platform
+      SCRIPT
+    }
+  }
+}
+```
+
+With the EKS image, the script is a MIME part and EKS adds its bootstrap data. For a custom AL2023 image, set `ami_id` to an image with nodeadm, kubelet and the required runtime installed. The module supplies the API endpoint, CA, service CIDR and cluster name in a NodeConfig part. The script is optional in either case. Keep credentials out of user data and leave kubelet startup to the image. Use `root_device_name` for a different root mapping and `kms_key_arn` for a customer-managed disk key. Grant the Auto Scaling service-linked role access to that key. [EKS launch templates](https://docs.aws.amazon.com/eks/latest/userguide/launch-templates.html)
 
 ## Pin versions and scope access
 
@@ -41,9 +72,30 @@ ExternalDNS manages records in hosted zones. CoreDNS resolves names inside Kuber
 
 Use `access_entries` for additional IAM principals with an EKS access policy. Set `namespaces` for namespace scope. Omitting it grants cluster scope. Give each principal one owner across the workload and registration states.
 
-## Install controllers
+## Deploy controllers through Argo CD
 
-The `controller_identities` map binds a caller-managed role to a namespace and service account. Use roles trusted by EKS Pod Identity and grant each controller only the required permissions. Install the controllers separately through GitOps or Helm.
+Commit the [ESO Application](../examples.d/management/gitops/external-secrets.yaml) to the management cluster's Argo CD configuration. Its destination is the local management cluster. Set the management root's `eso.namespace` and `eso.account_name` to `external-secrets`. Grant read access to the exact metadata secrets and any required KMS keys. Wait for the Application to be healthy and for the `ExternalSecret` and `SecretStore` CRDs to be established before syncing the registration overlay.
+
+After registering the workload, configure the [load balancer Application](../examples.d/workload/gitops/aws-load-balancer-controller.yaml). Replace the Application name, destination name, cluster name, region and VPC ID. Use the same cluster name as the registration Secret. Allow the chart repositories, destinations and required cluster-scoped resources in the Argo CD project. A namespace-only registration cannot install the controller's CRDs and cluster roles. Use an appropriately authorized platform registration for this step.
+
+The workload root can create the controller role from an existing IAM policy with the permissions for the pinned controller version. Alternatively, supply `role_arn` instead of `policy_arn`.
+
+```hcl
+manage_pod_identity_agent = true
+controller_identities = {
+  load_balancer = {
+    namespace       = "kube-system"
+    service_account = "aws-load-balancer-controller"
+    policy_arn      = "arn:aws:iam::111122223333:policy/example-load-balancer"
+  }
+}
+```
+
+The Application leaves the Service mutator disabled. Select `service.k8s.aws/nlb` explicitly for NLB Services and `alb` for Ingress. Keep the native load balancer on Auto Mode unless you need a separate controller. Use one installation method per controller. [AWS Load Balancer Controller](https://docs.aws.amazon.com/eks/latest/userguide/lbc-helm.html)
+
+## Install controllers with Helm
+
+The `controller_identities` map binds a role to a namespace and service account. Use roles trusted by EKS Pod Identity and grant each controller only the required permissions.
 
 For declarative registration, use the [management bootstrap](../examples.d/management/) ESO identity on the management cluster. Match the chart's namespace and service account to that association. Install the CRDs before applying the [registration overlay](../examples.d/declarative/gitops/). For a separate workload ESO installation, use a distinct role with access to that workload's secrets.
 

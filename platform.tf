@@ -49,10 +49,10 @@ resource "aws_eks_pod_identity_association" "controller" {
   cluster_name    = aws_eks_cluster.this.name
   namespace       = each.value.namespace
   service_account = each.value.service_account
-  role_arn        = each.value.role_arn
+  role_arn        = each.value.role_arn != null ? each.value.role_arn : aws_iam_role.controller[each.key].arn
   tags            = var.tags
 
-  depends_on = [aws_eks_addon.pod_identity]
+  depends_on = [aws_eks_addon.pod_identity, aws_iam_role_policy_attachment.controller]
 }
 
 resource "aws_eks_access_entry" "principal" {

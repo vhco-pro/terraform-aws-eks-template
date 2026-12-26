@@ -14,7 +14,17 @@ variable "kms_key_arn" {
 }
 
 variable "subnet_ids" { type = set(string) }
-variable "cluster_role_arn" { type = string }
+variable "create_iam_roles" {
+  description = "Create missing cluster and node roles. Existing role ARNs take precedence."
+  type        = bool
+  default     = false
+}
+
+variable "cluster_role_arn" {
+  description = "Existing EKS service role. Omit only when create_iam_roles is enabled."
+  type        = string
+  default     = null
+}
 variable "management_role_arn" { type = string }
 variable "target_role_name" { type = string }
 variable "access_policy_arn" { type = string }
@@ -25,7 +35,7 @@ variable "target_namespaces" {
 
 variable "auto_mode" {
   type = object({
-    node_role_arn = string
+    node_role_arn = optional(string)
     node_pools    = optional(set(string), ["general-purpose", "system"])
   })
   default = null
@@ -33,7 +43,7 @@ variable "auto_mode" {
 
 variable "node_groups" {
   type = map(object({
-    node_role_arn  = string
+    node_role_arn  = optional(string)
     subnet_ids     = set(string)
     instance_types = set(string)
     min_size       = number
@@ -43,6 +53,13 @@ variable "node_groups" {
     launch_template = optional(object({
       id      = string
       version = number
+    }))
+    managed_launch_template = optional(object({
+      ami_id           = optional(string)
+      bootstrap_script = optional(string)
+      volume_size_gib  = optional(number, 40)
+      root_device_name = optional(string, "/dev/xvda")
+      kms_key_arn      = optional(string)
     }))
     max_unavailable = optional(number)
   }))
@@ -70,7 +87,8 @@ variable "controller_identities" {
   type = map(object({
     namespace       = string
     service_account = string
-    role_arn        = string
+    role_arn        = optional(string)
+    policy_arn      = optional(string)
   }))
   default = {}
 }

@@ -1,0 +1,16 @@
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="eks-node-bootstrap"
+
+%{ if node_config != null ~}
+--eks-node-bootstrap
+Content-Type: application/node.eks.aws
+
+${node_config}
+%{ endif ~}
+%{ if script != null ~}
+--eks-node-bootstrap
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+${script}
+%{ endif ~}
+--eks-node-bootstrap--

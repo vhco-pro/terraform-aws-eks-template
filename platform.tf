@@ -6,7 +6,6 @@ locals {
     aws-ebs-csi-driver           = "ebs-csi-controller-sa"
     aws-efs-csi-driver           = "efs-csi-controller-sa"
     aws-mountpoint-s3-csi-driver = "s3-csi-driver-sa"
-    external-dns                 = "external-dns"
   }
 }
 
@@ -36,7 +35,7 @@ resource "aws_eks_addon" "platform" {
     }
     precondition {
       condition     = (each.value.role_arn != null) == contains(keys(local.addon_accounts), each.key)
-      error_message = "Supply a Pod Identity role for ExternalDNS and the CSI drivers only."
+      error_message = "Supply a Pod Identity role for the CSI drivers only."
     }
   }
 

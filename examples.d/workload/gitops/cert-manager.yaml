@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: example-eks-cert-manager
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    name: example-eks
+    namespace: cert-manager
+  source:
+    repoURL: https://charts.jetstack.io
+    chart: cert-manager
+    targetRevision: v1.22.0
+    helm:
+      valuesObject:
+        crds:
+          enabled: true
+        serviceAccount:
+          create: true
+          name: cert-manager
+  syncPolicy:
+    automated:
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -72,7 +72,7 @@ variable "manage_pod_identity_agent" {
 }
 
 variable "platform_addons" {
-  description = "Optional EKS add-ons by name. See the root module for configuration and role requirements."
+  description = "Optional EKS networking and storage add-ons by name. See the root module for configuration and role requirements."
   type = map(object({
     version            = string
     configuration_json = optional(string)

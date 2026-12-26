@@ -31,10 +31,9 @@ run "managed_services" {
     manage_pod_identity_agent = true
     platform_addons = {
       coredns = { version = "v1.12.0-eksbuild.1", adopt_existing = true }
-      external-dns = {
-        version            = "v0.16.0-eksbuild.1"
-        role_arn           = "arn:aws:iam::111122223333:role/example-dns"
-        configuration_json = jsonencode({ domainFilters = ["example.org"] })
+      aws-efs-csi-driver = {
+        version  = "v2.1.0-eksbuild.1"
+        role_arn = "arn:aws:iam::111122223333:role/example-efs"
       }
       aws-ebs-csi-driver = {
         version  = "v1.40.0-eksbuild.1"
@@ -68,8 +67,7 @@ run "managed_services" {
   assert {
     condition = (
       aws_eks_addon.platform["coredns"].resolve_conflicts_on_create == "OVERWRITE" &&
-      one(aws_eks_addon.platform["external-dns"].pod_identity_association).service_account == "external-dns" &&
-      jsondecode(aws_eks_addon.platform["external-dns"].configuration_values).domainFilters[0] == "example.org" &&
+      one(aws_eks_addon.platform["aws-efs-csi-driver"].pod_identity_association).service_account == "efs-csi-controller-sa" &&
       one(aws_eks_addon.platform["aws-ebs-csi-driver"].pod_identity_association).service_account == "ebs-csi-controller-sa"
     )
     error_message = "Managed add-ons must retain the requested service accounts and DNS filters."
@@ -90,15 +88,19 @@ run "auto_only" {
     manage_pod_identity_agent = true
     node_groups               = {}
     auto_mode                 = { node_role_arn = "arn:aws:iam::111122223333:role/example-auto" }
-    platform_addons = {
-      metrics-server = { version = "v0.7.0-eksbuild.1" }
-      cert-manager   = { version = "v1.15.0-eksbuild.1" }
-    }
   }
   assert {
-    condition     = length(aws_eks_addon.platform) == 2 && length(aws_eks_addon.pod_identity) == 0 && aws_eks_cluster.this.kubernetes_network_config[0].elastic_load_balancing[0].enabled
+    condition     = length(aws_eks_addon.platform) == 0 && length(aws_eks_addon.pod_identity) == 0 && aws_eks_cluster.this.kubernetes_network_config[0].elastic_load_balancing[0].enabled
     error_message = "Auto Mode must retain its built-in load balancing and identity agent."
   }
+}
+
+run "reject_application_addons" {
+  command = plan
+  variables {
+    platform_addons = { metrics-server = { version = "v0.7.0-eksbuild.1" } }
+  }
+  expect_failures = [var.platform_addons]
 }
 
 run "mixed_node_addons" {

@@ -155,7 +155,7 @@ variable "manage_pod_identity_agent" {
 }
 
 variable "platform_addons" {
-  description = "Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for ExternalDNS and storage drivers. Set adopt_existing only when replacing a self-managed installation."
+  description = "Optional EKS-managed add-ons keyed by name. Pin a compatible version and provide a role for storage drivers. Set adopt_existing only when replacing a self-managed installation."
   type = map(object({
     version            = string
     configuration_json = optional(string)
@@ -167,12 +167,12 @@ variable "platform_addons" {
   validation {
     condition = alltrue([
       for name, addon in var.platform_addons :
-      contains(["vpc-cni", "kube-proxy", "coredns", "aws-ebs-csi-driver", "aws-efs-csi-driver", "aws-mountpoint-s3-csi-driver", "external-dns", "metrics-server", "cert-manager"], name) &&
+      contains(["vpc-cni", "kube-proxy", "coredns", "aws-ebs-csi-driver", "aws-efs-csi-driver", "aws-mountpoint-s3-csi-driver"], name) &&
       length(trimspace(addon.version)) > 0 &&
       (addon.configuration_json == null || can(keys(jsondecode(addon.configuration_json)))) &&
       (addon.role_arn == null || can(regex("^arn:aws(-[a-z0-9-]+)?:iam::[0-9]{12}:role/[^*?]+$", addon.role_arn)))
     ])
-    error_message = "Use supported add-on names, a version, an optional JSON object and an exact role ARN."
+    error_message = "Use EKS networking or storage add-ons only. Deploy software through Argo CD. Provide a pinned version, optional JSON object and exact role ARN where required."
   }
 }
 

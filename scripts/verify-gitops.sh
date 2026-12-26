@@ -37,3 +37,10 @@ render "$lbc" aws-load-balancer-controller kube-system aws-load-balancer-control
 for option in cluster-name aws-region aws-vpc-id; do
   yq -e "select(.kind == \"Deployment\") | .spec.template.spec.containers[].args[] | select(test(\"^--$option=.+\"))" "$scratch/aws-load-balancer-controller.yaml" >/dev/null
 done
+
+workload=examples.d/workload/gitops
+render "$workload/external-dns.yaml" external-dns external-dns external-dns
+yq -e 'select(.kind == "Deployment") | .spec.template.spec.containers[].args[] | select(. == "--domain-filter=example.org")' "$scratch/external-dns.yaml" >/dev/null
+render "$workload/metrics-server.yaml" metrics-server kube-system metrics-server
+render "$workload/cert-manager.yaml" cert-manager cert-manager cert-manager
+yq -e 'select(.kind == "CustomResourceDefinition" and .metadata.name == "certificates.cert-manager.io")' "$scratch/cert-manager.yaml" >/dev/null

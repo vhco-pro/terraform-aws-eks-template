@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(git rev-parse --show-toplevel)"
+git diff --cached --name-only --no-renames --diff-filter=ACMT -z -- '*.tf' '*.tftest.hcl' |
+  while IFS= read -r -d '' file; do
+    if ! git show ":$file" | terraform fmt -check -no-color -; then
+      printf 'Terraform formatting failed in the staged version of %s\n' "$file" >&2
+      exit 1
+    fi
+  done

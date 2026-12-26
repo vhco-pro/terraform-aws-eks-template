@@ -1,0 +1,21 @@
+formatter: markdown table
+recursive:
+  enabled: true
+  path: modules
+content: |-
+  {{ .Requirements }}
+
+  {{ .Providers }}
+
+  {{ .Modules }}
+
+  {{ .Resources }}
+
+  {{ .Inputs }}
+
+  {{ .Outputs }}
+output:
+  file: README.md
+  mode: inject
+settings:
+  lockfile: false

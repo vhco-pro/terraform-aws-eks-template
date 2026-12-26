@@ -1,0 +1,11 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.auto.tfvars
+*.auto.tfvars.json
+crash.log
+
+# Commit locks for the deployable examples only.
+/.terraform.lock.hcl
+/modules/*/.terraform.lock.hcl
